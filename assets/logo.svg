@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Clicko</title>
+  <rect width="64" height="64" rx="12" fill="#ede5d7"/>
+  <g fill="#191919">
+    <path fill-rule="evenodd" d="M33 19a15 15 0 0 0-15 15v8a15 15 0 0 0 15 15h5a15 15 0 0 0 15-15v-8a15 15 0 0 0-15-15h-5Zm0 5a10 10 0 0 0-10 10v8a10 10 0 0 0 10 10h5a10 10 0 0 0 10-10v-8a10 10 0 0 0-10-10h-5Z"/>
+    <path d="M33 23h4v11h12v4H22v-4c0-6 5-11 11-11Z"/>
+    <path d="M9 11h8v8H9zM22 6h6v6h-6z"/>
+  </g>
+</svg>
