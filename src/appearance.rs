@@ -16,7 +16,7 @@ pub fn win32_color(color: Color32) -> u32 {
     u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16)
 }
 
-pub const SPACE_REGULAR: &[u8] = include_bytes!("../assets/space-grotesk-400.ttf");
-pub const SPACE_MEDIUM: &[u8] = include_bytes!("../assets/space-grotesk-500.ttf");
-pub const SPACE_SEMIBOLD: &[u8] = include_bytes!("../assets/space-grotesk-600.ttf");
-pub const SPACE_BOLD: &[u8] = include_bytes!("../assets/space-grotesk-700.ttf");
+pub const INTER_REGULAR: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
+pub const INTER_MEDIUM: &[u8] = include_bytes!("../assets/Inter-Medium.ttf");
+pub const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/Inter-SemiBold.ttf");
+pub const INTER_BOLD: &[u8] = include_bytes!("../assets/Inter-Bold.ttf");

@@ -34,4 +34,4 @@ cargo build --release --locked
 .\target\release\clicko.exe
 ```
 
-Clicko includes the [Space Grotesk font license](assets/LICENSE-SpaceGrotesk.txt), [editable logo](assets/logo.svg), and [Windows icon](assets/favicon.ico).
+Clicko includes the [Inter font license](assets/LICENSE-Inter.txt), [editable logo](assets/logo.svg), and [Windows icon](assets/favicon.ico).

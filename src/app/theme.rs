@@ -1,7 +1,7 @@
 pub use crate::appearance::{
     BEIGE, CANVAS, INK, LINE, MUTED, OUTLINE, PANEL, PANEL_LINE, PANEL_TEXT, PAPER,
 };
-use crate::appearance::{SPACE_BOLD, SPACE_MEDIUM, SPACE_REGULAR, SPACE_SEMIBOLD};
+use crate::appearance::{INTER_BOLD, INTER_MEDIUM, INTER_REGULAR, INTER_SEMIBOLD};
 use eframe::egui::*;
 use std::sync::Arc;
 
@@ -12,18 +12,18 @@ fn weight(name: &'static str) -> FontFamily {
 pub fn install_theme(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
-        "Space Grotesk Regular".into(),
-        Arc::new(FontData::from_static(SPACE_REGULAR)),
+        "Inter Regular".into(),
+        Arc::new(FontData::from_static(INTER_REGULAR)),
     );
     fonts
         .families
         .entry(FontFamily::Proportional)
         .or_default()
-        .insert(0, "Space Grotesk Regular".into());
+        .insert(0, "Inter Regular".into());
     for (name, bytes) in [
-        ("Space Grotesk Medium", SPACE_MEDIUM),
-        ("Space Grotesk Semibold", SPACE_SEMIBOLD),
-        ("Space Grotesk Bold", SPACE_BOLD),
+        ("Inter Medium", INTER_MEDIUM),
+        ("Inter Semibold", INTER_SEMIBOLD),
+        ("Inter Bold", INTER_BOLD),
     ] {
         fonts
             .font_data
@@ -39,16 +39,15 @@ pub fn install_theme(ctx: &Context) {
         animation_time: 0.0,
         ..Default::default()
     };
-    style.spacing.item_spacing = vec2(8.0, 8.0);
-    style.spacing.interact_size = vec2(42.0, 34.0);
-    style.spacing.button_padding = vec2(12.0, 5.0);
+    style.spacing.item_spacing = vec2(7.0, 6.0);
+    style.spacing.interact_size = vec2(40.0, 29.0);
+    style.spacing.button_padding = vec2(10.0, 4.0);
     style
         .text_styles
-        .insert(TextStyle::Body, FontId::proportional(15.0));
-    style.text_styles.insert(
-        TextStyle::Button,
-        FontId::new(14.0, weight("Space Grotesk Medium")),
-    );
+        .insert(TextStyle::Body, FontId::proportional(13.0));
+    style
+        .text_styles
+        .insert(TextStyle::Button, FontId::new(13.0, weight("Inter Medium")));
 
     let visual = &mut style.visuals;
     visual.override_text_color = Some(INK);
@@ -85,29 +84,29 @@ pub fn install_theme(ctx: &Context) {
 
 pub fn display(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text)
-        .font(FontId::new(size, weight("Space Grotesk Semibold")))
+        .font(FontId::new(size, weight("Inter Semibold")))
         .color(INK)
 }
 
 pub fn medium(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text)
-        .font(FontId::new(size, weight("Space Grotesk Medium")))
+        .font(FontId::new(size, weight("Inter Medium")))
         .color(INK)
 }
 
 pub fn quiet(text: impl Into<String>) -> RichText {
-    RichText::new(text).size(13.0).color(MUTED)
+    RichText::new(text).size(12.0).color(MUTED)
 }
 
 pub fn heading(ui: &mut Ui, title: &str, description: &str) {
-    ui.label(display(title, 25.0));
+    ui.label(display(title, 22.0));
     ui.label(quiet(description));
     ui.add_space(9.0);
 }
 
 pub fn brand_mark(ui: &mut Ui, texture: &TextureHandle) {
-    ui.add(Image::new((texture.id(), vec2(32.0, 32.0))));
-    ui.label(RichText::new("Clicko").font(FontId::new(19.0, weight("Space Grotesk Bold"))));
+    ui.add(Image::new((texture.id(), vec2(27.0, 27.0))));
+    ui.label(RichText::new("Clicko").font(FontId::new(17.0, weight("Inter Bold"))));
 }
 
 pub fn window_icon() -> IconData {
@@ -128,16 +127,76 @@ pub fn brand_texture(ctx: &Context) -> TextureHandle {
     )
 }
 
-pub fn tab(ui: &mut Ui, label: &str, selected: bool) -> Response {
-    segment(ui, label, selected, 0.0, Role::Tab)
+pub fn tab_strip<const N: usize>(
+    ui: &mut Ui,
+    labels: [&str; N],
+    current: usize,
+    animate: bool,
+) -> Option<usize> {
+    segment_group(ui, |ui| {
+        let painter = ui.painter().clone();
+        let background = painter.add(Shape::Noop);
+        let font = FontId::new(13.0, weight("Inter Medium"));
+        let tabs = labels.map(|label| {
+            let galley = painter.layout_no_wrap(label.into(), font.clone(), MUTED);
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(galley.size().x + 19.0, 28.0), Sense::click());
+            (label, galley, rect, response)
+        });
+        let selected = tabs
+            .iter()
+            .position(|(_, _, _, response)| response.clicked())
+            .unwrap_or(current);
+        let origin = tabs[0].2.left();
+        let target = tabs[selected].2;
+        let duration = if animate { 0.18 } else { 0.0 };
+        let id = ui.scope_id().with("selected-tab");
+        let left =
+            ui.ctx()
+                .animate_value_with_time(id.with("left"), target.left() - origin, duration);
+        let right =
+            ui.ctx()
+                .animate_value_with_time(id.with("right"), target.right() - origin, duration);
+        let pill = Rect::from_min_max(
+            pos2(origin + left, target.top()),
+            pos2(origin + right, target.bottom()),
+        );
+        painter.set(background, Shape::rect_filled(pill, 6, PAPER));
+
+        for (index, (label, galley, rect, response)) in tabs.into_iter().enumerate() {
+            response.widget_info(|| {
+                WidgetInfo::selected(Role::Tab, ui.is_enabled(), index == selected, label)
+            });
+            if response.has_focus() && !response.hovered() {
+                painter.rect_stroke(
+                    rect.shrink(1.0),
+                    6,
+                    Stroke::new(1.0, OUTLINE),
+                    StrokeKind::Inside,
+                );
+            }
+            let color = if index == selected || response.hovered() {
+                INK
+            } else {
+                MUTED
+            };
+            painter.galley_with_override_text_color(
+                rect.center() - galley.size() / 2.0,
+                galley,
+                color,
+            );
+            response.on_hover_cursor(CursorIcon::PointingHand);
+        }
+        (selected != current).then_some(selected)
+    })
 }
 
 pub fn segment(ui: &mut Ui, label: &str, selected: bool, width: f32, role: Role) -> Response {
-    let font = FontId::new(14.0, weight("Space Grotesk Medium"));
+    let font = FontId::new(13.0, weight("Inter Medium"));
     let color = if selected { INK } else { MUTED };
     let galley = ui.painter().layout_no_wrap(label.into(), font, color);
     let (rect, response) = ui.allocate_exact_size(
-        vec2(width.max(galley.size().x + 20.0), 31.0),
+        vec2(width.max(galley.size().x + 17.0), 27.0),
         Sense::click(),
     );
     response.widget_info(|| WidgetInfo::selected(role, ui.is_enabled(), selected, label));
@@ -169,8 +228,8 @@ pub fn segment(ui: &mut Ui, label: &str, selected: bool, width: f32, role: Role)
 pub fn segment_group<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()
         .fill(PANEL)
-        .corner_radius(9)
-        .inner_margin(3)
+        .corner_radius(8)
+        .inner_margin(2)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.horizontal(content).inner
@@ -180,7 +239,7 @@ pub fn segment_group<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
 
 pub fn overlay_button(ui: &mut Ui, active: bool) -> Response {
     let label = if active { "Overlay on" } else { "Overlay off" };
-    let (rect, response) = ui.allocate_exact_size(vec2(105.0, 34.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(94.0, 30.0), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), active, label));
     let (fill, border) = if !ui.is_enabled() {
         (PANEL, LINE)
@@ -207,7 +266,7 @@ pub fn overlay_button(ui: &mut Ui, active: bool) -> Response {
         rect.left_center() + vec2(24.0, 0.0),
         Align2::LEFT_CENTER,
         label,
-        FontId::new(13.0, weight("Space Grotesk Medium")),
+        FontId::new(12.0, weight("Inter Medium")),
         INK,
     );
     response.on_hover_cursor(CursorIcon::PointingHand)
@@ -246,7 +305,7 @@ pub fn action_button(
 ) -> Response {
     ui.add_enabled_ui(enabled, |ui| {
         let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 43.0), Sense::click());
+            ui.allocate_exact_size(vec2(ui.available_width(), 37.0), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
         let (fill, text, border) = if !enabled {
             (PANEL_LINE, PANEL_TEXT, PANEL_LINE)
@@ -283,12 +342,12 @@ pub fn action_button(
         }
         let name = painter.layout_no_wrap(
             label.into(),
-            FontId::new(14.0, weight("Space Grotesk Semibold")),
+            FontId::new(14.0, weight("Inter Semibold")),
             text,
         );
         let binding = painter.layout_no_wrap(
             shortcut.into(),
-            FontId::new(13.0, weight("Space Grotesk Medium")),
+            FontId::new(13.0, weight("Inter Medium")),
             text,
         );
         let name_pos = rect.left_center() + vec2(29.0, -name.size().y / 2.0);

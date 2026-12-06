@@ -7,12 +7,14 @@ mod model;
 mod overlay;
 mod platform;
 
+const WINDOW_SIZE: [f32; 2] = [800.0, 510.0];
+
 fn main() -> eframe::Result {
     migrate_settings();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([900.0, 590.0])
-            .with_min_inner_size([740.0, 560.0])
+            .with_inner_size(WINDOW_SIZE)
+            .with_min_inner_size([680.0, 485.0])
             .with_icon(app::window_icon()),
         ..Default::default()
     };

@@ -33,6 +33,8 @@ pub struct Clicko {
     pick: Option<(Target, Countdown)>,
     notice: Option<String>,
     hwnd: isize,
+    reset_window_size: bool,
+    animate_tabs: bool,
 }
 
 impl Clicko {
@@ -64,6 +66,11 @@ impl Clicko {
             pick: None,
             notice: keyboard_error.or(overlay_error),
             hwnd: 0,
+            reset_window_size: cc.storage.is_some_and(|storage| {
+                storage.get_string("settings").is_some()
+                    && storage.get_string("compact_window").is_none()
+            }),
+            animate_tabs: platform::window_animations_enabled(),
         }
     }
 
@@ -230,26 +237,28 @@ impl Clicko {
     fn navigation(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             brand_mark(ui, &self.mark);
-            ui.add_space(12.0);
-            segment_group(ui, |ui| {
-                for (mode, text) in [
-                    (Mode::Keyboard, "Keyboard"),
-                    (Mode::Mouse, "Mouse"),
-                    (Mode::Sequence, "Sequence"),
-                ] {
-                    if tab(ui, text, !self.hotkey_page && self.settings.mode == mode).clicked() {
-                        self.settings.mode = mode;
-                        self.hotkey_page = false;
-                        self.cancel_capture();
-                        self.pick = None;
-                    }
+            ui.add_space(8.0);
+            let modes = [
+                Some(Mode::Keyboard),
+                Some(Mode::Mouse),
+                Some(Mode::Sequence),
+                None,
+            ];
+            let current = (!self.hotkey_page).then_some(self.settings.mode);
+            let index = modes.iter().position(|&mode| mode == current).unwrap_or(0);
+            if let Some(next) = tab_strip(
+                ui,
+                ["Keyboard", "Mouse", "Sequence", "Hotkeys"],
+                index,
+                self.animate_tabs,
+            ) {
+                self.hotkey_page = modes[next].is_none();
+                if let Some(mode) = modes[next] {
+                    self.settings.mode = mode;
                 }
-                if tab(ui, "Hotkeys", self.hotkey_page).clicked() {
-                    self.hotkey_page = true;
-                    self.cancel_capture();
-                    self.pick = None;
-                }
-            });
+                self.cancel_capture();
+                self.pick = None;
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let active = self.settings.overlay && self.overlay.is_some();
                 ui.add_enabled_ui(self.overlay.is_some(), |ui| {
@@ -579,16 +588,16 @@ impl Clicko {
             widget.bg_stroke = Stroke::new(1.0, PANEL_LINE);
             widget.fg_stroke = Stroke::new(1.0, PAPER);
         }
-        ui.spacing_mut().item_spacing.y = 7.0;
+        ui.spacing_mut().item_spacing.y = 5.0;
         run_status(ui, tag, active.is_some());
         ui.label(RichText::new(title).size(14.0).color(PANEL_TEXT));
         ui.add_space(2.0);
-        ui.label(display(&count, if count.len() > 6 { 36.0 } else { 54.0 }).color(PAPER));
+        ui.label(display(&count, if count.len() > 6 { 31.0 } else { 44.0 }).color(PAPER));
         ui.label(RichText::new(unit).size(13.0).color(PANEL_TEXT));
         if let Some(progress) = progress {
             run_progress(ui, progress);
         }
-        ui.add_space(7.0);
+        ui.add_space(5.0);
         ui.separator();
         ui.add_space(5.0);
         ui.columns(2, |columns| {
@@ -608,7 +617,7 @@ impl Clicko {
             columns[1].label(RichText::new("Interval").size(12.0).color(PANEL_TEXT));
             columns[1].label(display(duration_label(gap), 16.0).color(PAPER));
         });
-        ui.add_space(14.0);
+        ui.add_space(10.0);
         let shortcut = self.hotkey(Shortcut::Toggle).label();
         let stop = self.hotkey(Shortcut::Stop).label();
         if active.is_some() {
@@ -651,23 +660,26 @@ impl eframe::App for Clicko {
             self.hwnd = window.hwnd.get();
             platform::style_titlebar(self.hwnd);
         }
+        if std::mem::take(&mut self.reset_window_size) {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(crate::WINDOW_SIZE.into()));
+        }
         self.refresh(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         Frame::new()
             .fill(CANVAS)
-            .inner_margin(Margin::symmetric(22, 15))
+            .inner_margin(Margin::symmetric(18, 12))
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 self.navigation(ui);
                 ui.separator();
-                ui.add_space(14.0);
+                ui.add_space(10.0);
                 let area = ui.available_rect_before_wrap();
                 let show_run = !self.hotkey_page || self.engine.active();
-                let run_width = (area.width() * 0.32).clamp(222.0, 288.0);
+                let run_width = (area.width() * 0.31).clamp(206.0, 255.0);
                 let run_left = area.right() - run_width;
-                let gutter = if area.width() >= 800.0 { 28.0 } else { 20.0 };
+                let gutter = 18.0;
                 let editor_right = if show_run {
                     run_left - gutter
                 } else {
@@ -700,8 +712,8 @@ impl eframe::App for Clicko {
                     );
                     Frame::new()
                         .fill(INK)
-                        .corner_radius(15)
-                        .inner_margin(18)
+                        .corner_radius(12)
+                        .inner_margin(14)
                         .show(&mut summary_ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             self.run_panel(ui);
@@ -712,6 +724,7 @@ impl eframe::App for Clicko {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, "settings", &self.settings);
+        storage.set_string("compact_window", "true".into());
     }
 }
 

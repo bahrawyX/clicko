@@ -12,24 +12,24 @@ fn row<R>(ui: &mut Ui, label: &str, contents: impl FnOnce(&mut Ui) -> R) -> R {
     let result = ui
         .horizontal_top(|ui| {
             ui.allocate_ui_with_layout(
-                vec2(105.0, 37.0),
+                vec2(95.0, 31.0),
                 Layout::left_to_right(Align::Center),
                 |ui| {
-                    ui.set_min_width(105.0);
-                    ui.label(medium(label, 14.0));
+                    ui.set_min_width(95.0);
+                    ui.label(medium(label, 13.0));
                 },
             );
             ui.vertical(contents).inner
         })
         .inner;
-    ui.add_space(3.0);
+    ui.add_space(2.0);
     ui.separator();
-    ui.add_space(3.0);
+    ui.add_space(2.0);
     result
 }
 
 pub fn subtle_button(ui: &mut Ui, label: &str) -> Response {
-    ui.add(Button::new(label).min_size(vec2(0.0, 34.0)))
+    ui.add(Button::new(label).min_size(vec2(0.0, 29.0)))
         .on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -56,9 +56,9 @@ pub fn capture_button(
     } else {
         &current
     };
-    let mut button = Button::new(medium(label, 14.0))
+    let mut button = Button::new(medium(label, 13.0))
         .truncate()
-        .min_size(vec2(width, 35.0));
+        .min_size(vec2(width, 30.0));
     if recording {
         button = button.fill(BEIGE).stroke(Stroke::new(1.0, INK));
     }
@@ -104,7 +104,7 @@ pub fn key_fields(ui: &mut Ui, action: &mut KeyAction, recording: bool, availabl
             let mut seconds = action.hold_ms as f64 / 1000.0;
             if ui
                 .add_sized(
-                    [96.0, 35.0],
+                    [88.0, 30.0],
                     DragValue::new(&mut seconds)
                         .range(0.001..=86_400.0)
                         .speed(0.1)
@@ -188,11 +188,11 @@ pub fn mouse_fields(ui: &mut Ui, action: &mut MouseAction, picking: Option<Count
 
 fn point_field(ui: &mut Ui, point: &mut Point) {
     ui.add_sized(
-        [72.0, 34.0],
+        [68.0, 29.0],
         DragValue::new(&mut point.x).prefix("X  ").speed(1),
     );
     ui.add_sized(
-        [72.0, 34.0],
+        [68.0, 29.0],
         DragValue::new(&mut point.y).prefix("Y  ").speed(1),
     );
 }
@@ -215,7 +215,7 @@ pub fn interval_field(ui: &mut Ui, timing: &mut Timing, sequence: bool) {
                     .enumerate()
                 {
                     ui.add_sized(
-                        [if index == 3 { 45.0 } else { 38.0 }, 33.0],
+                        [if index == 3 { 45.0 } else { 35.0 }, 29.0],
                         DragValue::new(&mut fields[index]).range(0..=limit).speed(1),
                     )
                     .on_hover_text(match unit {
@@ -267,7 +267,7 @@ pub fn repeat_field(ui: &mut Ui, timing: &mut Timing, sequence: bool) {
         if timing.repeat == Repeat::Fixed && !sequence {
             ui.horizontal(|ui| {
                 ui.add_sized(
-                    [67.0, 34.0],
+                    [61.0, 29.0],
                     DragValue::new(&mut timing.count)
                         .range(1..=1_000_000)
                         .speed(1),
@@ -299,7 +299,7 @@ fn step_button(ui: &mut Ui, control: StepControl, enabled: bool) -> bool {
             StepControl::Down => "Move step down",
             StepControl::Remove => "Remove step",
         };
-        let (rect, response) = ui.allocate_exact_size(vec2(30.0, 36.0), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(28.0, 31.0), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
         let visuals = ui.style().interact(&response);
         let stroke = if response.has_focus() {
@@ -360,7 +360,7 @@ pub fn step_row(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let (rect, grip) =
-                    ui.allocate_exact_size(vec2(30.0, 36.0), Sense::click_and_drag());
+                    ui.allocate_exact_size(vec2(28.0, 31.0), Sense::click_and_drag());
                 grip.widget_info(|| {
                     WidgetInfo::labeled(Role::Button, true, format!("Reorder step {}", index + 1))
                 });
@@ -393,10 +393,10 @@ pub fn step_row(
                 grip.on_hover_cursor(CursorIcon::Grab)
                     .on_hover_text("Drag to reorder or use Ctrl + Up / Down");
                 let caption = format!("{}.  {}", index + 1, step.summary());
-                let width = (ui.available_width() - 102.0).max(0.0);
+                let width = (ui.available_width() - 96.0).max(0.0);
                 if ui
                     .add_sized(
-                        [width, 36.0],
+                        [width, 31.0],
                         Button::new(caption).selected(selected).truncate(),
                     )
                     .on_hover_cursor(CursorIcon::PointingHand)

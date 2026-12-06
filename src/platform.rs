@@ -18,6 +18,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const INPUT_TAG: usize = 0x4241_4852;
 const WM_COMMAND_READY: u32 = WM_APP + 1;
 
+pub fn window_animations_enabled() -> bool {
+    let mut enabled = 1i32;
+    unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0);
+    }
+    enabled != 0
+}
+
 pub fn style_titlebar(window: isize) {
     use crate::appearance::{CANVAS, INK, win32_color};
     for (attribute, color) in [(DWMWA_CAPTION_COLOR, CANVAS), (DWMWA_TEXT_COLOR, INK)] {

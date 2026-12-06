@@ -1,4 +1,4 @@
-use crate::appearance::{BEIGE, INK, PAPER, SPACE_REGULAR, SPACE_SEMIBOLD, win32_color as rgb};
+use crate::appearance::{BEIGE, INK, INTER_REGULAR, INTER_SEMIBOLD, PAPER, win32_color as rgb};
 use crate::platform::wide;
 use std::io;
 use std::mem::size_of;
@@ -72,7 +72,7 @@ impl Overlay {
         Ok(Self {
             window,
             data,
-            fonts: [SPACE_REGULAR, SPACE_SEMIBOLD].map(|bytes| {
+            fonts: [INTER_REGULAR, INTER_SEMIBOLD].map(|bytes| {
                 let mut count = 0;
                 unsafe {
                     AddFontMemResourceEx(
@@ -208,7 +208,7 @@ fn paint_hud(window: HWND, dc: HDC, data: &Hud) {
         let previous = SelectObject(buffer, bitmap);
         let scale = |n: i32| n * bounds.bottom / 78;
         let text = |text: &str, x: i32, y: i32, height: i32, size: i32, weight: u32, color: u32| {
-            let name = wide("Space Grotesk");
+            let name = wide("Inter");
             let font = CreateFontW(
                 -scale(size),
                 0,
