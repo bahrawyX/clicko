@@ -275,16 +275,7 @@ impl Keyboard {
                     let mut msg = MSG::default();
                     PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);
                     HOOK.with(|state| {
-                        state.replace(Some(Hook {
-                            hotkeys,
-                            capture: None,
-                            capture_modifier: None,
-                            pressed: [false; 512],
-                            consumed: [false; 512],
-                            pending: None,
-                            tx,
-                            ctx,
-                        }));
+                        state.replace(Some(Hook::new(hotkeys, tx, ctx, physically_down)));
                     });
                     let hook = SetWindowsHookExW(
                         WH_KEYBOARD_LL,
@@ -370,9 +361,41 @@ struct Hook {
     pending: Option<(usize, Shortcut)>,
     tx: Sender<KeyEvent>,
     ctx: egui::Context,
+    /// Reports whether Windows still sees a key as down. The hook misses key
+    /// releases that happen on the secure desktop, such as after Ctrl + Alt +
+    /// Del or Win + L, and this lets it drop those stale presses.
+    key_down: fn(u16) -> bool,
+}
+
+/// Inside the hook this reflects the state before the event being handled.
+fn physically_down(vk: u16) -> bool {
+    unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
 }
 
 impl Hook {
+    fn new(
+        hotkeys: Hotkeys,
+        tx: Sender<KeyEvent>,
+        ctx: egui::Context,
+        key_down: fn(u16) -> bool,
+    ) -> Self {
+        Self {
+            hotkeys,
+            capture: None,
+            capture_modifier: None,
+            pressed: [false; 512],
+            consumed: [false; 512],
+            pending: None,
+            tx,
+            ctx,
+            key_down,
+        }
+    }
+
+    fn held(&self, vk: u16) -> bool {
+        self.pressed[usize::from(vk)] && (self.key_down)(vk)
+    }
+
     fn mods(&self) -> u8 {
         [
             (VK_LCONTROL, VK_RCONTROL, CTRL),
@@ -381,9 +404,7 @@ impl Hook {
             (VK_LWIN, VK_RWIN, WIN),
         ]
         .into_iter()
-        .filter(|(left, right, _)| {
-            self.pressed[usize::from(*left)] || self.pressed[usize::from(*right)]
-        })
+        .filter(|(left, right, _)| self.held(*left) || self.held(*right))
         .fold(0, |mods, (_, _, bit)| mods | bit)
     }
 
@@ -400,7 +421,10 @@ impl Hook {
             } else {
                 0
             };
-        let was_pressed = self.pressed[index];
+        // Auto-repeat only if Windows agrees the key was already down. Otherwise
+        // the release was missed and this is a new press. Windows never sees a
+        // press the hook swallowed, so those are trusted as they are.
+        let was_pressed = self.pressed[index] && (self.consumed[index] || (self.key_down)(key.vk));
         self.pressed[index] = !released;
         let bit = modifier(key.vk);
         let mods = self.mods();
@@ -489,4 +513,116 @@ unsafe extern "system" fn key_proc(code: i32, message: usize, param: LPARAM) -> 
         }
     }
     unsafe { CallNextHookEx(null_mut(), code, message, param) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        static DOWN: Cell<[bool; 256]> = const { Cell::new([false; 256]) };
+    }
+
+    fn stub_down(vk: u16) -> bool {
+        DOWN.with(|down| down.get()[usize::from(vk)])
+    }
+
+    fn set_down(vk: u16, value: bool) {
+        DOWN.with(|down| {
+            let mut keys = down.get();
+            keys[usize::from(vk)] = value;
+            down.set(keys);
+        });
+    }
+
+    fn hook() -> (Hook, Receiver<KeyEvent>) {
+        let (tx, rx) = mpsc::channel();
+        let hook = Hook::new(Hotkeys::default(), tx, egui::Context::default(), stub_down);
+        (hook, rx)
+    }
+
+    fn press(hook: &mut Hook, vk: u16) -> bool {
+        let swallowed = hook.on_key(Key::new(vk), false);
+        // Windows records the press only if the hook let it through.
+        if !swallowed {
+            set_down(vk, true);
+        }
+        swallowed
+    }
+
+    fn release(hook: &mut Hook, vk: u16) -> bool {
+        let swallowed = hook.on_key(Key::new(vk), true);
+        set_down(vk, false);
+        swallowed
+    }
+
+    fn shortcuts(rx: &Receiver<KeyEvent>) -> Vec<Shortcut> {
+        rx.try_iter()
+            .filter_map(|event| match event {
+                KeyEvent::Shortcut(shortcut) => Some(shortcut),
+                KeyEvent::Captured(_) => None,
+            })
+            .collect()
+    }
+
+    const F8: u16 = 0x77;
+    const F9: u16 = 0x78;
+
+    #[test]
+    fn stop_fires_on_press() {
+        let (mut hook, rx) = hook();
+        assert!(press(&mut hook, F9));
+        assert_eq!(shortcuts(&rx), [Shortcut::Stop]);
+        assert!(release(&mut hook, F9));
+        assert!(shortcuts(&rx).is_empty());
+    }
+
+    #[test]
+    fn toggle_fires_on_release() {
+        let (mut hook, rx) = hook();
+        assert!(press(&mut hook, F8));
+        assert!(shortcuts(&rx).is_empty());
+        assert!(release(&mut hook, F8));
+        assert_eq!(shortcuts(&rx), [Shortcut::Toggle]);
+    }
+
+    #[test]
+    fn a_held_modifier_changes_the_shortcut() {
+        let (mut hook, rx) = hook();
+        press(&mut hook, VK_LCONTROL);
+        assert!(!press(&mut hook, F9));
+        assert!(shortcuts(&rx).is_empty());
+    }
+
+    #[test]
+    fn a_missed_modifier_release_does_not_block_shortcuts() {
+        let (mut hook, rx) = hook();
+        press(&mut hook, VK_LCONTROL);
+        press(&mut hook, VK_LMENU);
+        // Ctrl + Alt + Del: the releases happen on the secure desktop.
+        set_down(VK_LCONTROL, false);
+        set_down(VK_LMENU, false);
+        assert!(press(&mut hook, F9));
+        assert_eq!(shortcuts(&rx), [Shortcut::Stop]);
+    }
+
+    #[test]
+    fn a_missed_key_release_does_not_look_like_auto_repeat() {
+        let (mut hook, rx) = hook();
+        press(&mut hook, b'A'.into());
+        set_down(b'A'.into(), false);
+        hook.hotkeys.stop = Chord::new(b'A'.into());
+        assert!(press(&mut hook, b'A'.into()));
+        assert_eq!(shortcuts(&rx), [Shortcut::Stop]);
+    }
+
+    #[test]
+    fn auto_repeat_of_a_shortcut_fires_once() {
+        let (mut hook, rx) = hook();
+        assert!(press(&mut hook, F9));
+        assert!(press(&mut hook, F9));
+        assert!(press(&mut hook, F9));
+        assert_eq!(shortcuts(&rx), [Shortcut::Stop]);
+    }
 }

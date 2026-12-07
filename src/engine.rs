@@ -2,8 +2,9 @@ use crate::model::{Action, Mode, Plan};
 use crate::platform::{HeldKeys, HeldMouse, double_click_gap_ms};
 use eframe::egui;
 use std::io;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -26,6 +27,9 @@ impl Countdown {
     }
 
     pub fn progress(self) -> f32 {
+        if self.duration.is_zero() {
+            return 1.0;
+        }
         (1.0 - self.remaining().as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0)
     }
 }
@@ -96,9 +100,7 @@ impl Engine {
     }
 
     pub fn status(&self) -> Option<Status> {
-        self.active
-            .as_ref()
-            .map(|job| job.status.lock().unwrap().clone())
+        self.active.as_ref().map(|job| lock(&job.status).clone())
     }
 
     pub fn start(&mut self, plan: Plan) -> io::Result<()> {
@@ -126,15 +128,21 @@ impl Engine {
         let thread = thread::Builder::new()
             .name("clicko-runner".into())
             .spawn(move || {
-                let result = run(plan, countdown, &receiver, &worker_status, &ctx);
+                // Held inputs are released by their guards while a panic unwinds.
+                // Catching it here still ends the run, so the UI does not show
+                // a run that can never finish or be stopped.
+                let result = panic::catch_unwind(AssertUnwindSafe(|| {
+                    run(plan, countdown, &receiver, &worker_status, &ctx)
+                }));
                 {
-                    let mut status = worker_status.lock().unwrap();
+                    let mut status = lock(&worker_status);
                     status.hold = None;
                     status.ended = Some(Instant::now());
                     status.phase = match result {
-                        Ok(true) => Phase::Complete,
-                        Ok(false) => Phase::Stopped,
-                        Err(error) => Phase::Failed(error.to_string()),
+                        Ok(Ok(true)) => Phase::Complete,
+                        Ok(Ok(false)) => Phase::Stopped,
+                        Ok(Err(error)) => Phase::Failed(error.to_string()),
+                        Err(_) => Phase::Failed("The run stopped after an internal error.".into()),
                     };
                 }
                 ctx.request_repaint();
@@ -162,13 +170,13 @@ impl Engine {
     pub fn poll(&mut self) {
         if let Some(job) = self.active.as_ref()
             && matches!(
-                job.status.lock().unwrap().phase,
+                lock(&job.status).phase,
                 Phase::Complete | Phase::Stopped | Phase::Failed(_)
             )
+            && let Some(job) = self.active.take()
         {
-            let job = self.active.take().unwrap();
             let _ = job.thread.join();
-            self.last = Some(job.status.lock().unwrap().clone());
+            self.last = Some(lock(&job.status).clone());
         }
     }
 }
@@ -182,11 +190,41 @@ impl Drop for Engine {
     }
 }
 
+fn lock(status: &Mutex<Status>) -> MutexGuard<'_, Status> {
+    status.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `recv_timeout` rounds every wait up to the next system timer tick, about
+/// 15.6 ms on Windows, so a 1 ms interval took 15.6 ms and an 18 ms click took
+/// 31 ms. Waits use it only while more than a tick remains and finish with
+/// `thread::sleep`, which uses a high-resolution timer.
+const COARSE_MARGIN: Duration = Duration::from_millis(20);
+/// The longest fine-grained sleep, which bounds how late a stop is noticed.
+const FINE_STEP: Duration = Duration::from_millis(5);
+
+/// Waits for `duration` unless the run is cancelled first. Returns `true` when
+/// the whole duration passed.
 fn wait(cancel: &Receiver<()>, duration: Duration) -> bool {
-    matches!(
-        cancel.recv_timeout(duration),
-        Err(RecvTimeoutError::Timeout)
-    )
+    let deadline = Instant::now() + duration;
+    loop {
+        if !matches!(cancel.try_recv(), Err(TryRecvError::Empty)) {
+            return false;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return true;
+        }
+        if remaining > COARSE_MARGIN {
+            if !matches!(
+                cancel.recv_timeout(remaining - COARSE_MARGIN),
+                Err(RecvTimeoutError::Timeout)
+            ) {
+                return false;
+            }
+        } else {
+            thread::sleep(remaining.min(FINE_STEP));
+        }
+    }
 }
 
 fn run(
@@ -202,7 +240,7 @@ fn run(
         return Ok(false);
     }
     {
-        let mut live = status.lock().unwrap();
+        let mut live = lock(status);
         live.phase = Phase::Running;
         live.started = Some(Instant::now());
     }
@@ -215,7 +253,7 @@ fn run(
                 return Ok(false);
             }
             {
-                let mut live = status.lock().unwrap();
+                let mut live = lock(status);
                 live.step = index + 1;
                 live.cycle = cycle;
             }
@@ -224,12 +262,12 @@ fn run(
                     let mut held = HeldKeys::press(action.chord)?;
                     let countdown = Countdown::new(action.duration());
                     if action.duration() >= Duration::from_millis(250) {
-                        status.lock().unwrap().hold = Some(countdown);
+                        lock(status).hold = Some(countdown);
                         ctx.request_repaint();
                     }
                     let finished = wait(cancel, countdown.remaining());
                     held.release()?;
-                    status.lock().unwrap().hold = None;
+                    lock(status).hold = None;
                     finished
                 }
                 Action::Mouse(action) => {
@@ -242,7 +280,7 @@ fn run(
                         let finished = wait(cancel, Duration::from_millis(18));
                         held.release()?;
                         if plan.mode == Mode::Mouse {
-                            status.lock().unwrap().completed += 1;
+                            lock(status).completed += 1;
                         }
                         if !finished {
                             return Ok(false);
@@ -255,7 +293,7 @@ fn run(
                 return Ok(false);
             }
             if plan.mode != Mode::Mouse {
-                status.lock().unwrap().completed += 1;
+                lock(status).completed += 1;
             }
             if total == Some(cycle) && index + 1 == plan.actions.len() {
                 return Ok(true);
@@ -266,4 +304,58 @@ fn run(
         }
     }
     unreachable!();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_waits_are_not_rounded_up_to_a_timer_tick() {
+        let (_cancel, receiver) = mpsc::channel();
+        let start = Instant::now();
+        for _ in 0..10 {
+            assert!(wait(&receiver, Duration::from_millis(2)));
+        }
+        let average = start.elapsed() / 10;
+        assert!(average >= Duration::from_millis(2));
+        assert!(average < Duration::from_millis(9), "waited {average:?}");
+    }
+
+    #[test]
+    fn long_waits_end_on_time() {
+        let (_cancel, receiver) = mpsc::channel();
+        let start = Instant::now();
+        assert!(wait(&receiver, Duration::from_millis(60)));
+        let elapsed = start.elapsed();
+        assert!(elapsed >= Duration::from_millis(60));
+        assert!(elapsed < Duration::from_millis(70), "waited {elapsed:?}");
+    }
+
+    #[test]
+    fn a_stop_ends_the_wait_early() {
+        let (cancel, receiver) = mpsc::channel();
+        let stopper = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(30));
+            cancel.send(()).unwrap();
+        });
+        let start = Instant::now();
+        assert!(!wait(&receiver, Duration::from_secs(10)));
+        assert!(start.elapsed() < Duration::from_secs(1));
+        stopper.join().unwrap();
+    }
+
+    #[test]
+    fn a_closed_channel_ends_the_wait() {
+        let (cancel, receiver) = mpsc::channel::<()>();
+        drop(cancel);
+        assert!(!wait(&receiver, Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn progress_handles_a_zero_duration() {
+        assert_eq!(Countdown::new(Duration::ZERO).progress(), 1.0);
+        let progress = Countdown::new(Duration::from_secs(60)).progress();
+        assert!((0.0..0.01).contains(&progress));
+    }
 }

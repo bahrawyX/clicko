@@ -488,19 +488,22 @@ impl Clicko {
     fn step_command(&mut self, ui: &mut Ui, command: StepCommand) {
         match command {
             StepCommand::Select(index) => self.select_step(Some(index)),
-            StepCommand::Remove(index) => {
+            StepCommand::Remove(index) if index < self.settings.steps.len() => {
                 self.settings.steps.remove(index);
                 let len = self.settings.steps.len();
                 self.select_step((len > 0).then(|| index.min(len - 1)));
             }
-            StepCommand::Move(from, to) if from != to && to < self.settings.steps.len() => {
+            // A drag payload can outlive the step it was made for.
+            StepCommand::Move(from, to)
+                if from != to && from.max(to) < self.settings.steps.len() =>
+            {
                 let step = self.settings.steps.remove(from);
                 self.settings.steps.insert(to, step);
                 self.select_step(Some(to));
                 self.focus_step = Some(to);
                 ui.ctx().request_repaint();
             }
-            StepCommand::Move(..) => {}
+            StepCommand::Remove(_) | StepCommand::Move(..) => {}
         }
     }
 
@@ -642,11 +645,12 @@ impl Clicko {
                 );
             });
         });
-        ui.label(
-            RichText::new(format!("{shortcut} starts now · {stop} stops"))
-                .size(12.0)
-                .color(PANEL_TEXT),
-        );
+        let hint = if self.keyboard.is_some() {
+            format!("{shortcut} starts now · {stop} stops")
+        } else {
+            "Global hotkeys are unavailable".into()
+        };
+        ui.label(RichText::new(hint).size(12.0).color(PANEL_TEXT));
     }
 }
 
@@ -725,6 +729,12 @@ impl eframe::App for Clicko {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, "settings", &self.settings);
         storage.set_string("compact_window", "true".into());
+    }
+
+    /// eframe saves only when something changed, so a short interval is cheap
+    /// and keeps edits if Windows ends the process at shutdown.
+    fn auto_save_interval(&self) -> Duration {
+        Duration::from_secs(5)
     }
 }
 

@@ -40,6 +40,7 @@ impl Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chord {
     pub key: Key,
+    #[serde(default)]
     pub mods: u8,
 }
 
@@ -177,6 +178,7 @@ pub enum Repeat {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Timing {
     pub interval_ms: u64,
     pub repeat: Repeat,
@@ -215,6 +217,7 @@ impl Timing {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Hotkeys {
     pub toggle: Chord,
     pub stop: Chord,
@@ -311,5 +314,102 @@ impl Settings {
             delay,
             label,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_settings_load() {
+        let saved = "(mode:Keyboard,key:(chord:(key:(vk:87,extended:false,scan:Some(17)),mods:0),\
+            mode:Hold,hold_ms:1000),key_timing:(interval_ms:100,repeat:Forever,count:1),\
+            mouse:(button:Left,double:false,fixed:None),mouse_timing:(interval_ms:100,\
+            repeat:Forever,count:1),steps:[Mouse((button:Right,double:true,fixed:Some((x:-5,y:9))))],\
+            sequence_timing:(interval_ms:250,repeat:Fixed,count:1),start_delay:3,overlay:true,\
+            hotkeys:(toggle:(key:(vk:119,extended:false,scan:None),mods:0),\
+            stop:(key:(vk:120,extended:false,scan:None),mods:0),\
+            overlay:(key:(vk:118,extended:false,scan:None),mods:0)))";
+        let settings: Settings = ron::from_str(saved).unwrap();
+        assert_eq!(settings.key.hold_ms, 1000);
+        assert_eq!(settings.key.chord.key.scan, Some(17));
+        assert_eq!(settings.steps.len(), 1);
+        let round_trip: Settings = ron::from_str(&ron::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(round_trip.hotkeys, settings.hotkeys);
+    }
+
+    #[test]
+    fn a_missing_field_keeps_the_rest_of_the_settings() {
+        let saved = "(key_timing:(interval_ms:40),steps:[Key((hold_ms:5))],\
+            hotkeys:(stop:(key:(vk:27))))";
+        let settings: Settings = ron::from_str(saved).unwrap();
+        assert_eq!(settings.key_timing.interval_ms, 40);
+        assert_eq!(settings.key_timing.count, 1);
+        assert_eq!(settings.steps.len(), 1);
+        assert_eq!(settings.hotkeys.stop, Chord::new(27));
+        assert_eq!(settings.hotkeys.toggle, Hotkeys::default().toggle);
+    }
+
+    #[test]
+    fn timing_is_clamped() {
+        let timing = Timing {
+            interval_ms: 0,
+            repeat: Repeat::Fixed,
+            count: 0,
+        };
+        assert_eq!(timing.interval(), Duration::from_millis(1));
+        assert_eq!(timing.repetitions(), Some(1));
+        assert_eq!(
+            Timing {
+                repeat: Repeat::Forever,
+                ..timing
+            }
+            .repetitions(),
+            None
+        );
+    }
+
+    #[test]
+    fn hold_duration_is_clamped() {
+        let mut key = KeyAction {
+            hold_ms: 0,
+            ..KeyAction::default()
+        };
+        assert_eq!(key.duration(), Duration::from_millis(1));
+        key.mode = KeyMode::Tap;
+        assert_eq!(key.duration(), Duration::from_millis(30));
+    }
+
+    #[test]
+    fn an_empty_sequence_has_no_plan() {
+        let settings = Settings {
+            mode: Mode::Sequence,
+            ..Settings::default()
+        };
+        assert!(settings.plan(true).is_none());
+    }
+
+    #[test]
+    fn a_sequence_runs_once_or_until_stopped() {
+        let mut settings = Settings {
+            mode: Mode::Sequence,
+            steps: vec![Action::Mouse(MouseAction::default())],
+            ..Settings::default()
+        };
+        settings.sequence_timing.count = 7;
+        assert_eq!(settings.plan(false).unwrap().timing.repetitions(), Some(1));
+        settings.sequence_timing.repeat = Repeat::Forever;
+        assert_eq!(settings.plan(false).unwrap().timing.repetitions(), None);
+    }
+
+    #[test]
+    fn start_delay_applies_only_when_asked_and_is_capped() {
+        let settings = Settings {
+            start_delay: 600,
+            ..Settings::default()
+        };
+        assert_eq!(settings.plan(true).unwrap().delay, Duration::from_secs(60));
+        assert_eq!(settings.plan(false).unwrap().delay, Duration::ZERO);
     }
 }

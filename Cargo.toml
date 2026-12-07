@@ -4,6 +4,16 @@ version = "0.1.1"
 edition = "2024"
 description = "A native Windows keyboard, mouse, and sequence automation tool"
 
+# The application lives in the library so `cargo test` builds a test binary
+# without the administrator manifest that build.rs links into the executable.
+[lib]
+doctest = false
+
+[[bin]]
+name = "clicko"
+path = "src/main.rs"
+test = false
+
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit", "persistence"] }
 raw-window-handle = "0.6"
@@ -18,6 +28,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+ron = "0.12"
 
 [build-dependencies]
 embed-resource = "3.0"

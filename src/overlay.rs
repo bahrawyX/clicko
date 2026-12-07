@@ -6,7 +6,7 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -112,9 +112,14 @@ impl Overlay {
             *self.data = data;
         }
         unsafe {
-            let dpi = GetDpiForWindow(self.window).max(96);
-            let scale = |value: i32| value * dpi as i32 / 96;
             let monitor = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
+            // Size for the monitor the overlay moves to, not the one it is on.
+            let (mut dpi, mut unused) = (0, 0);
+            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut unused) != 0 {
+                dpi = GetDpiForWindow(self.window);
+            }
+            let dpi = dpi.max(96);
+            let scale = |value: i32| value * dpi as i32 / 96;
             let mut info = MONITORINFO {
                 cbSize: size_of::<MONITORINFO>() as u32,
                 ..Default::default()
@@ -163,6 +168,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_NCHITTEST => HTTRANSPARENT as LRESULT,
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_ERASEBKGND => 1,
+        // show() sizes the overlay for its target monitor itself.
+        WM_DPICHANGED => 0,
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();
             let hdc = unsafe { BeginPaint(window, &mut paint) };
