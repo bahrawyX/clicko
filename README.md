@@ -14,6 +14,8 @@ Clicko is a native Windows auto clicker and key presser written in Rust. Set up 
 
 The **Start run** button uses the configured delay so you can switch windows first. Clicko sends standard Windows input to the foreground window. Borderless windowed mode lets the desktop overlay appear above games that support it. Compatibility varies by game.
 
+Clicko asks for administrator rights when it opens. Windows blocks input from a program without them to a game that runs as administrator.
+
 ## Controls
 
 | Tab | Controls |
