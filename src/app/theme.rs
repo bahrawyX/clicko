@@ -10,16 +10,15 @@ fn weight(name: &'static str) -> FontFamily {
 }
 
 pub fn install_theme(ctx: &Context) {
-    let mut fonts = FontDefinitions::default();
+    // egui's bundled fonts are left out of the build, so Inter covers every family.
+    let mut fonts = FontDefinitions::empty();
     fonts.font_data.insert(
         "Inter Regular".into(),
         Arc::new(FontData::from_static(INTER_REGULAR)),
     );
-    fonts
-        .families
-        .entry(FontFamily::Proportional)
-        .or_default()
-        .insert(0, "Inter Regular".into());
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        fonts.families.insert(family, vec!["Inter Regular".into()]);
+    }
     for (name, bytes) in [
         ("Inter Medium", INTER_MEDIUM),
         ("Inter Semibold", INTER_SEMIBOLD),
