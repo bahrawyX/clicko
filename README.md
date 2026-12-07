@@ -62,4 +62,4 @@ The executable embeds [assets/clicko.manifest](assets/clicko.manifest), which re
 
 ## Licence
 
-The Clicko source does not include a licence yet, so the author keeps all rights to it. The bundled Inter font is under the [SIL Open Font License 1.1](assets/LICENSE-Inter.txt). The repository also includes the [editable logo](assets/logo.svg) and [Windows icon](assets/favicon.ico).
+Clicko is free and open source under the [MIT License](LICENSE). The bundled Inter font is under the [SIL Open Font License 1.1](assets/LICENSE-Inter.txt). The repository also includes the [editable logo](assets/logo.svg) and [Windows icon](assets/favicon.ico).

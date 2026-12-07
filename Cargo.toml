@@ -2,6 +2,7 @@
 name = "clicko"
 version = "0.1.2"
 edition = "2024"
+license = "MIT"
 description = "A native Windows keyboard, mouse, and sequence automation tool"
 
 # The application lives in the library so `cargo test` builds a test binary
